@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF Merger Studio</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PDF-Lib Engine -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <!-- FontAwesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    :root {
+      --background: #030303;
+      --foreground: #ffffff;
+      --muted: #888888;
+      --border: rgba(255, 255, 255, 0.1);
+      --accent: #0c94ff;
+      --card-bg: rgba(15, 15, 15, 0.6);
+    }
+    body {
+      background-color: var(--background);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-6">
+
+  <div class="w-full max-w-3xl bg-[var(--card-bg)] border border-[var(--border)] rounded-[32px] p-8 md:p-12 shadow-2xl backdrop-blur-xl">
+    <div class="text-center mb-6">
+      <h1 class="text-3xl font-black mb-2">Unlimited PDF Merger Studio</h1>
+      <p class="text-xs font-bold text-emerald-400">⚡ 6G SUPER-FAST ⚡</p>
+    </div>
+
+    <!-- Hidden File Input (Used for all triggers) -->
+    <input type="file" id="fileInput" class="hidden" multiple accept=".pdf">
+
+    <!-- Initial Upload Box (Shown when 0 files) -->
+    <div id="dropZone" onclick="document.getElementById('fileInput').click()" class="border-2 border-dashed border-[var(--border)] rounded-3xl p-8 flex flex-col items-center justify-center cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[rgba(12,148,255,0.02)] mb-6">
+      <i class="fas fa-file-circle-plus text-5xl text-[var(--accent)] mb-3"></i>
+      <span class="text-lg font-medium mb-1">Click to add or drag & drop PDFs</span>
+      <span class="text-xs text-[var(--muted)]">Add files continuously and merge instantly</span>
+    </div>
+
+    <!-- Added Files Queue Section (Shown when files >= 1) -->
+    <div id="queueSection" class="hidden flex flex-col gap-4 mb-6">
+      <div class="flex justify-between items-center text-xs font-semibold text-[var(--muted)] px-1">
+        <span>ADDED FILES (<span id="fileCount">0</span>)</span>
+        <button onclick="clearAllFiles()" class="text-red-400 hover:underline cursor-pointer">Clear All</button>
+      </div>
+      
+      <div id="fileListContainer" class="max-h-60 overflow-y-auto flex flex-col gap-2 bg-black/40 border border-[var(--border)] rounded-2xl p-3">
+        <!-- Dynamic items will append here -->
+      </div>
+
+      <!-- Action Buttons Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <button onclick="document.getElementById('fileInput').click()" class="bg-black/60 border border-[var(--border)] text-[var(--foreground)] text-xs font-bold py-3.5 px-6 rounded-2xl hover:border-[var(--accent)] hover:bg-[rgba(12,148,255,0.05)] transition cursor-pointer flex items-center justify-center gap-2">
+          <i class="fas fa-plus text-[var(--accent)]"></i> Add More PDFs
+        </button>
+        <button onclick="executeMerge()" id="mergeBtn" class="bg-[var(--accent)] text-white text-xs font-bold py-3.5 px-6 rounded-2xl hover:opacity-95 transition cursor-pointer flex items-center justify-center gap-2 shadow-lg">
+          <i class="fas fa-object-ungroup"></i> Merge All PDFs Now
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading State -->
+    <div id="loadingView" class="hidden text-center py-8">
+      <i class="fas fa-circle-notch fa-spin text-4xl text-[var(--accent)] mb-3"></i>
+      <p id="loadingText" class="text-sm text-[var(--muted)]">6G Super-Fast Engine merging PDFs...</p>
+    </div>
+
+    <!-- Status Message Box -->
+    <div id="statusMessage" class="hidden text-sm text-center py-3 px-4 rounded-xl mb-4 font-semibold"></div>
+
+    <!-- Success / Reset View -->
+    <div id="resetView" class="hidden mt-2 flex justify-center">
+      <button onclick="resetTool()" class="w-full sm:w-auto bg-transparent border border-[var(--border)] text-[var(--foreground)] font-semibold py-3 px-6 rounded-2xl flex items-center justify-center gap-2 transition-all hover:border-[var(--foreground)] hover:bg-[rgba(255,255,255,0.05)] cursor-pointer">
+        <i class="fas fa-rotate-ccw text-[var(--accent)]"></i> Merge More PDFs
+      </button>
+    </div>
+  </div>
+
+  <script>
+    let selectedFiles = [];
+
+    const fileInput = document.getElementById('fileInput');
+    const dropZone = document.getElementById('dropZone');
+    const queueSection = document.getElementById('queueSection');
+    const fileListContainer = document.getElementById('fileListContainer');
+    const fileCount = document.getElementById('fileCount');
+    const statusMessage = document.getElementById('statusMessage');
+
+    fileInput.addEventListener('change', (e) => {
+      addFiles(e.target.files);
+      fileInput.value = ''; // reset input so same files can be added again if needed
+    });
+
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = 'var(--accent)'; });
+    dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = ''; });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '';
+      if (e.dataTransfer.files?.length) {
+        addFiles(e.dataTransfer.files);
+      }
+    });
+
+    function addFiles(newFiles) {
+      for (let i = 0; i < newFiles.length; i++) {
+        if (newFiles[i].type === "application/pdf") {
+          selectedFiles.push(newFiles[i]);
+        }
+      }
+      renderFileList();
+    }
+
+    function removeFile(index) {
+      selectedFiles.splice(index, 1);
+      renderFileList();
+    }
+
+    function clearAllFiles() {
+      selectedFiles = [];
+      renderFileList();
+    }
+
+    function renderFileList() {
+      fileListContainer.innerHTML = '';
+      fileCount.innerText = selectedFiles.length;
+
+      if (selectedFiles.length > 0) {
+        dropZone.classList.add('hidden');
+        queueSection.classList.remove('hidden');
+        
+        selectedFiles.forEach((file, index) => {
+          const fileSizeKB = (file.size / 1024).toFixed(1);
+          const item = document.createElement('div');
+          item.className = "flex items-center justify-between bg-black/60 border border-[var(--border)] rounded-xl py-2.5 px-4 text-xs";
+          item.innerHTML = `
+            <div class="flex items-center gap-3 truncate">
+              <i class="fas fa-file-pdf text-[var(--accent)] text-base"></i>
+              <span class="truncate font-medium">${file.name}</span>
+              <span class="text-[var(--muted)] font-mono text-[10px]">(${fileSizeKB} KB)</span>
+            </div>
+            <button onclick="removeFile(${index})" class="text-[var(--muted)] hover:text-red-400 p-1 cursor-pointer transition">
+              <i class="fas fa-trash-can"></i>
+            </button>
+          `;
+          fileListContainer.appendChild(item);
+        });
+      } else {
+        dropZone.classList.remove('hidden');
+        queueSection.classList.add('hidden');
+      }
+      hideStatus();
+    }
+
+    function showStatus(message, type = 'info') {
+      statusMessage.classList.remove('hidden');
+      statusMessage.textContent = message;
+      if (type === 'error') {
+        statusMessage.style.color = '#ff4444';
+        statusMessage.style.border = '1px solid #ff4444';
+        statusMessage.style.backgroundColor = 'rgba(255,68,68,0.1)';
+      } else {
+        statusMessage.style.color = '#44ff88';
+        statusMessage.style.border = '1px solid #44ff88';
+        statusMessage.style.backgroundColor = 'rgba(68,255,136,0.1)';
+      }
+    }
+
+    function hideStatus() {
+      statusMessage.classList.add('hidden');
+    }
+
+    async function executeMerge() {
+      if (selectedFiles.length < 2) {
+        alert("Please add at least 2 PDF files to merge.");
+        return;
+      }
+
+      queueSection.classList.add('hidden');
+      document.getElementById('loadingView').classList.remove('hidden');
+      hideStatus();
+
+      try {
+        const loadingText = document.getElementById('loadingText');
+        loadingText.innerText = `6G Initializing merge for ${selectedFiles.length} files...`;
+
+        const mergedPdf = await PDFLib.PDFDocument.create();
+
+        for (let i = 0; i < selectedFiles.length; i++) {
+          loadingText.innerText = `Processing file ${i + 1} of ${selectedFiles.length}...`;
+          const fileBytes = await selectedFiles[i].arrayBuffer();
+          const pdfDoc = await PDFLib.PDFDocument.load(fileBytes, { ignoreEncryption: true });
+          const copiedPages = await mergedPdf.copyPages(pdfDoc, pdfDoc.getPageIndices());
+          copiedPages.forEach((page) => mergedPdf.addPage(page));
+        }
+
+        loadingText.innerText = "Generating final merged PDF...";
+        const mergedPdfBytes = await mergedPdf.save();
+
+        const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = "merged_document_6g.pdf";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        document.getElementById('loadingView').classList.add('hidden');
+        document.getElementById('resetView').classList.remove('hidden');
+        showStatus(`Successfully merged ${selectedFiles.length} PDF files into one!`, "success");
+
+      } catch (err) {
+        console.error(err);
+        showStatus("Merging failed! Please check your PDF files.", 'error');
+        document.getElementById('loadingView').classList.add('hidden');
+        queueSection.classList.remove('hidden');
+      }
+    }
+
+    function resetTool() {
+      selectedFiles = [];
+      fileInput.value = '';
+      document.getElementById('loadingView').classList.add('hidden');
+      document.getElementById('resetView').classList.add('hidden');
+      dropZone.classList.remove('hidden');
+      hideStatus();
+    }
+  </script>
+</body>
+</html>
